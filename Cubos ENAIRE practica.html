@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Cubos: la pieza que sobra</title>
+<meta name="theme-color" content="#f6f5f2">
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--tx:#1f1e1d;--tx2:#6b6a66;--bd:rgba(0,0,0,.12);--bd2:rgba(0,0,0,.3);--ok:#2f7d32;--okbg:#e6f2e3;--ko:#b3261e;--kobg:#fbe9e7;--sel:rgba(0,0,0,.08);--soft:rgba(0,0,0,.05)}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1a19;--card:#262624;--tx:#eceae4;--tx2:#a3a19b;--bd:rgba(255,255,255,.12);--bd2:rgba(255,255,255,.35);--ok:#7cc47f;--okbg:#1f3320;--ko:#f28b82;--kobg:#3a1f1d;--sel:rgba(255,255,255,.12);--soft:rgba(255,255,255,.06)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;font-size:15px}
+main{max-width:520px;margin:0 auto;padding:12px 14px 32px}
+h1{font-size:19px;font-weight:600;margin:4px 0 10px}
+button{font:inherit;color:var(--tx);background:transparent;border:1px solid var(--bd2);border-radius:10px;padding:9px 12px;cursor:pointer}
+button:active{transform:scale(.98)}
+.lv.on{background:var(--sel);border-color:var(--tx)}
+.row{display:flex;gap:8px;align-items:center}
+.muted{color:var(--tx2);font-size:13px}
+.fig{background:var(--soft);border-radius:14px;padding:8px;position:relative;margin-top:10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.opt{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:6px;position:relative;cursor:pointer}
+.opt.ok{border:2px solid var(--ok)}.opt.bad{border:2px solid var(--ko)}
+.lbl{position:absolute;top:6px;left:10px;font-weight:600}
+.rb{position:absolute;top:4px;right:4px;width:36px;height:36px;padding:0;font-size:18px;line-height:1}
+.tag{font-size:12px;padding:2px 8px;border-radius:8px;position:absolute;bottom:6px;left:8px;background:var(--soft);color:var(--tx2)}
+.tag.ko{background:var(--kobg);color:var(--ko)}
+#fb{line-height:1.55;margin-top:12px;min-height:1em}
+#next{background:var(--tx);color:var(--bg);border-color:var(--tx);padding:10px 18px;font-weight:600}
+details{margin-top:22px}summary{cursor:pointer;color:var(--tx2)}
+</style></head><body><main>
+<h1>Cubos: la pieza que sobra</h1>
+<div class="row"><button class="lv" data-l="2" style="flex:1">Media</button><button class="lv on" data-l="3" style="flex:1">Difícil</button><button class="lv" data-l="4" style="flex:1">Experto</button></div>
+<div class="row muted" style="justify-content:space-between;margin-top:10px"><label class="row" style="gap:6px"><input type="checkbox" id="exam"> Modo examen (sin girar piezas)</label><span id="clock">0 s</span></div>
+<div class="fig"><canvas id="tc" style="width:100%;height:220px;display:block"></canvas><span id="cnt" class="muted" style="position:absolute;top:8px;left:12px;font-size:12px"></span></div>
+<p class="muted" style="margin:10px 0">¿Qué pieza sobra? Toca una pieza para responder.</p>
+<div id="grid" class="grid"></div>
+<div id="fb"></div>
+<div class="row" style="justify-content:space-between;margin-top:14px"><span id="score" class="muted"></span><button id="next">Siguiente →</button></div>
+<details><summary>Cómo funciona y estadísticas</summary>
+<p class="muted">Tres de las cuatro piezas forman exactamente la figura; la cuarta sobra. Las piezas pueden estar giradas, pero nunca reflejadas en espejo. Cada ejercicio se genera al momento y la app recuerda los que ya has hecho para no repetirlos.</p>
+<p id="hist" class="muted"></p>
+<button id="reset">Borrar estadísticas</button>
+</details>
+</main>
+<script>
+
+const N6=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+const ROT=(()=>{const mul=(a,b)=>a.map((r,i)=>[0,1,2].map(j=>r[0]*b[0][j]+r[1]*b[1][j]+r[2]*b[2][j]));const B=[[[1,0,0],[0,0,-1],[0,1,0]],[[0,0,1],[0,1,0],[-1,0,0]],[[0,-1,0],[1,0,0],[0,0,1]]];const I=[[1,0,0],[0,1,0],[0,0,1]];const seen={},out=[I],fr=[I];seen[JSON.stringify(I)]=1;while(fr.length){const m=fr.pop();for(const b of B){const n=mul(b,m),k=JSON.stringify(n);if(!seen[k]){seen[k]=1;out.push(n);fr.push(n);}}}return out;})();
+const K=c=>c[0]+","+c[1]+","+c[2];
+const ap=(m,c)=>[0,1,2].map(i=>m[i][0]*c[0]+m[i][1]*c[1]+m[i][2]*c[2]);
+const norm=s=>{const m=[0,1,2].map(j=>Math.min(...s.map(a=>a[j])));return s.map(a=>[a[0]-m[0],a[1]-m[1],a[2]-m[2]]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]);};
+const key=s=>s.map(K).join("|");
+function orients(s){const o={};for(const m of ROT){const n=norm(s.map(c=>ap(m,c)));o[key(n)]=n;}return Object.values(o);}
+const canon=s=>orients(s).map(key).sort()[0];
+const mirror=s=>norm(s.map(([x,y,z])=>[-x,y,z]));
+function connected(s){const set=new Set(s.map(K));const st=[s[0]],seen=new Set([K(s[0])]);while(st.length){const c=st.pop();for(const d of N6){const n=[c[0]+d[0],c[1]+d[1],c[2]+d[2]],k=K(n);if(set.has(k)&&!seen.has(k)){seen.add(k);st.push(n);}}}return seen.size===s.length;}
+function placements(p,T){const tset=new Set(T.map(K)),out={};for(const o of orients(p)){const a=o[0];for(const t of T){const sh=o.map(c=>[c[0]-a[0]+t[0],c[1]-a[1]+t[1],c[2]-a[2]+t[2]]);if(sh.every(c=>tset.has(K(c)))){const ks=sh.map(K).sort();out[ks.join("|")]=ks;}}}return Object.values(out);}
+function tiles(ps,T){if(ps.reduce((a,p)=>a+p.length,0)!==T.length)return false;const pl=ps.map(p=>placements(p,T));const used=new Set();const rec=i=>{if(i===ps.length)return true;for(const p of pl[i]){if(p.some(k=>used.has(k)))continue;p.forEach(k=>used.add(k));if(rec(i+1))return true;p.forEach(k=>used.delete(k));}return false;};return rec(0);}
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function visibleOK(cs,frac){const S=8,W=160,O=80,buf=new Int16Array(W*W).fill(-1),pr=(x,y,z)=>[(x-y)*0.866*S+O,((x+y)*0.5-z)*S+O/2];const c=cs.map((a,i)=>[a[0],a[1],a[2],i]).sort((a,b)=>(a[0]+a[1]+a[2])-(b[0]+b[1]+b[2]));
+for(const [x,y,z,i] of c){const F=[[[x,y,z+1],[x+1,y,z+1],[x+1,y+1,z+1],[x,y+1,z+1]],[[x+1,y,z],[x+1,y+1,z],[x+1,y+1,z+1],[x+1,y,z+1]],[[x,y+1,z],[x+1,y+1,z],[x+1,y+1,z+1],[x,y+1,z+1]]];
+for(const f of F){const q=f.map(v=>pr(v[0],v[1],v[2]));let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const p of q){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<y0)y0=p[1];if(p[1]>y1)y1=p[1];}
+for(let py=Math.floor(y0);py<=y1;py++)for(let px=Math.floor(x0);px<=x1;px++){const X=px+0.5,Y=py+0.5;let s=0,ok=true;for(let k=0;k<4;k++){const A=q[k],B=q[(k+1)&3];const cr=(B[0]-A[0])*(Y-A[1])-(B[1]-A[1])*(X-A[0]);if(cr===0)continue;const sg=cr>0?1:-1;if(s===0)s=sg;else if(s!==sg){ok=false;break;}}if(ok&&px>=0&&py>=0&&px<W&&py<W)buf[py*W+px]=i;}}}
+const cnt=new Array(cs.length).fill(0);for(let k=0;k<buf.length;k++)if(buf[k]>=0)cnt[buf[k]]++;const face=0.866*S*S;return cnt.every(n=>n>=frac*face);}
+function genTarget(n,box){for(let t=0;t<2000;t++){const s=new Map([["0,0,0",[0,0,0]]]);let g=0;while(s.size<n&&g<500){g++;const c=pick([...s.values()]),d=pick(N6),nc=[c[0]+d[0],c[1]+d[1],c[2]+d[2]];if(nc.every((v,i)=>v>=0&&v<box[i]))s.set(K(nc),nc);}if(s.size<n)continue;const a=[...s.values()];if(a.every(([x,y,z])=>z===0||s.has(K([x,y,z-1])))){const T=norm(a);if(visibleOK(T,0.5))return T;}}return null;}
+function partition(T,sizes){for(let t=0;t<200;t++){const free=new Map(T.map(c=>[K(c),c]));const seeds=[];while(seeds.length<sizes.length){const c=pick([...free.values()]);seeds.push(c);free.delete(K(c));}const parts=seeds.map(c=>[c]);let stuck=0;while(free.size&&stuck<300){const i=Math.floor(Math.random()*parts.length);if(parts[i].length>=sizes[i]){stuck++;continue;}const cand=[];for(const c of parts[i])for(const d of N6){const k=K([c[0]+d[0],c[1]+d[1],c[2]+d[2]]);if(free.has(k))cand.push(k);}if(!cand.length){stuck++;continue;}const k=pick(cand);parts[i].push(free.get(k));free.delete(k);}
+if(free.size||parts.some((p,i)=>p.length!==sizes[i]))continue;const cs=parts.map(canon);if(new Set(cs).size<cs.length-1)continue;return parts;}return null;}
+function distractor(parts,mode){const cs=parts.map(canon);for(let t=0;t<200;t++){const bi=Math.floor(Math.random()*parts.length),base=parts[bi];if(mode==="mirror"){const m=mirror(base);if(!cs.includes(canon(m)))return[m,bi];continue;}
+const s=base.map(c=>c.slice());const ri=Math.floor(Math.random()*s.length);const rem=s.splice(ri,1)[0];if(!connected(s))continue;const set=new Set(s.map(K));const adj=[];for(const a of s)for(const d of N6){const n=[a[0]+d[0],a[1]+d[1],a[2]+d[2]];if(!set.has(K(n))&&K(n)!==K(rem))adj.push(n);}s.push(pick(adj));const ns=norm(s);if(cs.includes(canon(ns)))continue;return[ns,bi];}return[null,-1];}
+const LEVELS={2:{box:[3,3,3],sizes:[[4,4,4]]},3:{box:[4,3,3],sizes:[[5,4,4],[5,5,4]]},4:{box:[4,4,3],sizes:[[5,5,6],[6,5,5],[5,5,5]]}};
+let SEEN=new Set(),STATS={2:{t:0,g:0,s:0},3:{t:0,g:0,s:0},4:{t:0,g:0,s:0}};
+const store={get(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+(()=>{const a=store.get("cubos_seen");if(Array.isArray(a))SEEN=new Set(a);const b=store.get("cubos_stats");if(b&&b[2])STATS=b;})();
+function tryOnce(level,mode){const L=LEVELS[level];const sizes=pick(L.sizes),n=sizes.reduce((x,y)=>x+y,0);const T=genTarget(n,L.box);if(!T)return null;const parts=partition(T,sizes);if(!parts)return null;const[d,bi]=distractor(parts,mode);if(!d)return null;const opts=[...parts,d];const sig=canon(T)+'#'+opts.map(canon).sort().join('#');if(SEEN.has(sig))return null;const good=[];for(let k=0;k<4;k++){if(tiles(opts.filter((_,i)=>i!==k),T))good.push(k);if(good.length&&good[0]!==3)break;}if(good.length!==1||good[0]!==3)return null;
+const shown=opts.map(p=>{const os=orients(p).filter(o=>visibleOK(o,0.35));const ok=os.filter(o=>key(o)!==key(norm(p)));return pick(ok.length?ok:os.length?os:[norm(p)]);});
+const order=[0,1,2,3].sort(()=>Math.random()-0.5);const sol=[];parts.forEach((p,i)=>p.forEach(c=>sol.push([c[0],c[1],c[2],order.indexOf(i)])));
+return{sig,target:sol,opts:order.map(i=>shown[i]),ans:order.indexOf(3),mode,twin:mode==="mirror"?order.indexOf(bi):-1};}
+async function makeAsync(level){const m0=Math.random()<0.45?"mirror":"move";for(let a=0;a<500;a++){if(a%2===0)await new Promise(r=>setTimeout(r,0));const p=tryOnce(level,a<60?m0:"move");if(p)return p;}return null;}
+const Lt="ABCD",GRAY=["#EFEFEF","#B3B3B3","#878787"],COL=[["#CECBF6","#AFA9EC","#7F77DD"],["#9FE1CB","#5DCAA5","#1D9E75"],["#F5C4B3","#F0997B","#D85A30"],["#F4C0D1","#ED93B1","#D4537E"]];
+let level=3,cur=null,pickd=-1,orr=[0,0,0,0],t0=0,tAns=0,sess={t:0,g:0},busy=false;const Q={2:[],3:[],4:[]};
+function rot(cs,r){let c=cs.map(a=>a.slice());for(let k=0;k<r;k++)c=c.map(([x,y,z,i])=>[y,-x,z,i]);const m=[0,1,2].map(j=>Math.min(...c.map(a=>a[j])));return c.map(a=>[a[0]-m[0],a[1]-m[1],a[2]-m[2],a[3]]);}
+function draw(cv,cs,r,colf,maxS){const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+const c=rot(cs,r);const pr=(x,y,z)=>[(x-y)*0.866,(x+y)*0.5-z];const pts=[];c.forEach(([x,y,z])=>{for(const dx of[0,1])for(const dy of[0,1])for(const dz of[0,1])pts.push(pr(x+dx,y+dy,z+dz));});
+const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);const s=Math.min((W-20)/(x1-x0),(H-20)/(y1-y0),maxS);const ox=(W-(x1-x0)*s)/2-x0*s,oy=(H-(y1-y0)*s)/2-y0*s;
+c.sort((a,b)=>(a[0]+a[1]+a[2])-(b[0]+b[1]+b[2]));g.lineJoin="round";g.lineWidth=1.3;g.strokeStyle="#2C2C2C";
+for(const [x,y,z,i] of c){const col=colf(i);const F=[[[x,y,z+1],[x+1,y,z+1],[x+1,y+1,z+1],[x,y+1,z+1]],[[x+1,y,z],[x+1,y+1,z],[x+1,y+1,z+1],[x+1,y,z+1]],[[x,y+1,z],[x+1,y+1,z],[x+1,y+1,z+1],[x,y+1,z+1]]];
+F.forEach((f,k)=>{g.beginPath();f.forEach((v,j)=>{const p=pr(v[0],v[1],v[2]);const q=[ox+p[0]*s,oy+p[1]*s];j?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]);});g.closePath();g.fillStyle=col[k];g.fill();g.stroke();});}}
+const $=id=>document.getElementById(id);
+function hist(){const n={2:"Media",3:"Difícil",4:"Experto"};$("hist").innerHTML=[2,3,4].map(l=>{const s=STATS[l];return n[l]+": "+s.g+" de "+s.t+(s.t?" ("+Math.round(100*s.g/s.t)+" %, media "+Math.round(s.s/s.t)+" s)":"");}).join("<br>")+"<br>Ejercicios distintos hechos: "+SEEN.size;}
+function render(){const fb=$("fb"),gr=$("grid");
+if(!cur){$("cnt").textContent="";gr.innerHTML="";fb.innerHTML='<span class="muted">Generando ejercicio…</span>';const cv=$("tc");cv.getContext("2d").clearRect(0,0,cv.width,cv.height);return;}
+const p=cur,done=pickd>=0,exam=$("exam").checked;
+$("cnt").textContent=done?"Figura: "+p.target.length+" cubos":"";
+draw($("tc"),p.target,0,i=>done?COL[i]:GRAY,36);
+gr.innerHTML="";
+p.opts.forEach((o,k)=>{const d=document.createElement("div");d.className="opt"+(done&&k===p.ans?" ok":"")+(done&&k===pickd&&k!==p.ans?" bad":"");
+d.innerHTML='<span class="lbl">'+Lt[k]+'</span>'+(exam&&!done?'':'<button class="rb" aria-label="Girar pieza '+Lt[k]+'">↻</button>')+'<canvas style="width:100%;height:130px;display:block"></canvas>'+(done?(k===p.ans?'<span class="tag ko">Sobra</span>':'<span class="tag">'+o.length+' cubos</span>'):"");
+gr.appendChild(d);
+draw(d.querySelector("canvas"),o.map(a=>[a[0],a[1],a[2],k]),orr[k],i=>done&&i!==p.ans?COL[i]:GRAY,26);
+const rb=d.querySelector(".rb");if(rb)rb.addEventListener("click",e=>{e.stopPropagation();orr[k]=(orr[k]+1)%4;render();});
+d.addEventListener("click",()=>{if(pickd>=0)return;pickd=k;tAns=Math.round((Date.now()-t0)/1000);const ok=k===p.ans;sess.t++;if(ok)sess.g++;const s=STATS[level];s.t++;if(ok)s.g++;s.s+=tAns;store.set("cubos_stats",STATS);render();hist();});});
+if(!done)fb.innerHTML="";else{const ok=pickd===p.ans,others=[0,1,2,3].filter(k=>k!==p.ans);
+const ex=p.mode==="mirror"?"La "+Lt[p.ans]+" es la imagen en espejo de la "+Lt[p.twin]+": se parecen mucho, pero ningún giro convierte una en la otra.":"La "+Lt[p.ans]+" se parece a una pieza válida, pero tiene un cubo en otro sitio y no encaja en ningún hueco.";
+fb.innerHTML='<b style="color:'+(ok?"var(--ok)":"var(--ko)")+'">'+(ok?"Correcto.":"No es esa: sobra la "+Lt[p.ans]+".")+'</b> '+ex+' Cuenta: '+p.target.length+' = '+others.map(k=>p.opts[k].length).join(" + ")+'. Los colores muestran dónde va cada pieza.';}
+$("score").textContent="Esta sesión: "+sess.g+" de "+sess.t;}
+async function fill(){if(busy)return;busy=true;while(true){const lv=level;if(Q[lv].length>=2)break;const p=await makeAsync(lv);if(p&&!SEEN.has(p.sig)){Q[lv].push(p);if(!cur&&lv===level)next();}}busy=false;}
+function next(){if(Q[level].length){cur=Q[level].shift();SEEN.add(cur.sig);store.set("cubos_seen",[...SEEN]);pickd=-1;orr=[0,0,0,0];t0=Date.now();}else cur=null;render();hist();setTimeout(fill,30);}
+setInterval(()=>{if(cur&&pickd<0)$("clock").textContent=Math.round((Date.now()-t0)/1000)+" s";else if(cur)$("clock").textContent=tAns+" s";},500);
+document.querySelectorAll(".lv").forEach(b=>b.addEventListener("click",()=>{level=+b.dataset.l;document.querySelectorAll(".lv").forEach(x=>x.classList.toggle("on",x===b));next();}));
+$("next").addEventListener("click",next);
+$("exam").addEventListener("change",render);
+$("reset").addEventListener("click",()=>{STATS={2:{t:0,g:0,s:0},3:{t:0,g:0,s:0},4:{t:0,g:0,s:0}};SEEN=new Set();store.set("cubos_stats",STATS);store.set("cubos_seen",[]);sess={t:0,g:0};render();hist();});
+window.addEventListener("resize",()=>{if(cur)render();});
+next();
+</script></body></html>
